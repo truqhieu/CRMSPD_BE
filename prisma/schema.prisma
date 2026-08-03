@@ -1,0 +1,225 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum RoleCode {
+  ADMIN
+  MKT_MANAGER
+  SALES_MANAGER
+  CSKH_PAGE
+  CVTV
+  CSKH_CALL
+}
+
+enum AppointmentStatus {
+  PENDING
+  SUCCESS
+  CANCELLED
+}
+
+enum PurchaseStatus {
+  UNKNOWN
+  PURCHASED
+  NOT_PURCHASED
+}
+
+enum AssignmentKind {
+  ASSIGN
+  TRANSFER
+}
+
+enum AssignmentApprovalStatus {
+  NONE
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  fullName     String   @map("full_name")
+  /// Role chính (hiển thị / JWT)
+  roleCode     RoleCode @map("role_code")
+  /// Role phụ — vd. CSKH vừa Trực page vừa Tổng đài
+  extraRoles   RoleCode[] @default([]) @map("extra_roles")
+  department   String?
+  /// Tuyến bài CVTV: lung | neck | joint
+  skillLines   String[] @default([]) @map("skill_lines")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  refreshTokens          RefreshToken[]
+  pageLeads              Lead[]               @relation("LeadPageStaff")
+  assignedLeads          Lead[]               @relation("LeadAssignedCvtv")
+  assignmentLogsCreated  LeadAssignmentLog[]  @relation("AssignmentCreatedBy")
+  assignmentLogsApproved LeadAssignmentLog[]  @relation("AssignmentApprovedBy")
+  assignmentFrom         LeadAssignmentLog[]  @relation("AssignmentFromCvtv")
+  assignmentTo           LeadAssignmentLog[]  @relation("AssignmentToCvtv")
+  interactions           Interaction[]        @relation("InteractionContact")
+
+  @@index([roleCode, isActive])
+  @@index([isActive, fullName])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  userId    String    @map("user_id") @db.Uuid
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model CatalogItem {
+  id        String   @id @default(uuid()) @db.Uuid
+  type      String
+  code      String
+  name      String
+  sortOrder Int      @default(0) @map("sort_order")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([type, code])
+  @@index([type, isActive])
+  @@map("catalog_items")
+}
+
+model Lead {
+  id                   String            @id @default(uuid()) @db.Uuid
+  pageStaffId          String?           @map("page_staff_id") @db.Uuid
+  sourceCode           String?           @map("source_code")
+  sourceName           String?           @map("source_name")
+  dataDate             DateTime          @map("data_date")
+  customerName         String            @map("customer_name")
+  countryCode          String?           @default("+84") @map("country_code")
+  gender               String?
+  facebookUrl          String?           @map("facebook_url")
+  email                String?
+  rawNote              String?           @map("raw_note")
+  provinceName         String?           @map("province_name")
+  districtName         String?           @map("district_name")
+  wardName             String?           @map("ward_name")
+  addressDetail        String?           @map("address_detail")
+  diseaseName          String?           @map("disease_name")
+  conditionName        String?           @map("condition_name")
+  assignedCvtvId       String?           @map("assigned_cvtv_id") @db.Uuid
+  currentTagCode       String?           @map("current_tag_code")
+  currentTagName       String?           @map("current_tag_name")
+  lastConsultNote      String?           @map("last_consult_note")
+  appointmentAt        DateTime?         @map("appointment_at")
+  appointmentStatus    AppointmentStatus @default(PENDING) @map("appointment_status")
+  purchaseStatus       PurchaseStatus    @default(UNKNOWN) @map("purchase_status")
+  cancelReason         String?           @map("cancel_reason")
+  noPurchaseReason     String?           @map("no_purchase_reason")
+  isDuplicate          Boolean           @default(false) @map("is_duplicate")
+  duplicateOfLeadId    String?           @map("duplicate_of_lead_id") @db.Uuid
+  isTransferred        Boolean           @default(false) @map("is_transferred")
+  pendingTransferToId  String?           @map("pending_transfer_to_id") @db.Uuid
+  pendingTransferReason String?          @map("pending_transfer_reason")
+  createdAt            DateTime          @default(now()) @map("created_at")
+  updatedAt            DateTime          @updatedAt @map("updated_at")
+
+  pageStaff    User?               @relation("LeadPageStaff", fields: [pageStaffId], references: [id])
+  assignedCvtv User?               @relation("LeadAssignedCvtv", fields: [assignedCvtvId], references: [id])
+  phones       LeadPhone[]
+  assignments  LeadAssignmentLog[]
+  interactions Interaction[]
+
+  @@index([assignedCvtvId])
+  @@index([pageStaffId])
+  @@index([dataDate])
+  @@index([isDuplicate])
+  @@index([duplicateOfLeadId])
+  @@index([pendingTransferToId])
+  @@index([sourceName])
+  @@index([currentTagCode])
+  @@index([purchaseStatus])
+  @@index([appointmentStatus])
+  /// List theo CVTV / sort ngày data
+  @@index([assignedCvtvId, dataDate(sort: Desc)])
+  /// List theo trực page
+  @@index([pageStaffId, dataDate(sort: Desc)])
+  /// List chính: chưa gộp + sort ngày
+  @@index([duplicateOfLeadId, dataDate(sort: Desc)])
+  /// Queue trùng / chip filter
+  @@index([isDuplicate, duplicateOfLeadId])
+  /// Chờ TBP
+  @@index([pendingTransferToId, updatedAt(sort: Desc)])
+  @@map("leads")
+}
+
+model LeadPhone {
+  id               String   @id @default(uuid()) @db.Uuid
+  leadId           String   @map("lead_id") @db.Uuid
+  rawPhone         String   @map("raw_phone")
+  normalizedPhone  String   @map("normalized_phone")
+  isPrimary        Boolean  @default(true) @map("is_primary")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([normalizedPhone])
+  @@index([leadId])
+  @@index([normalizedPhone, isPrimary])
+  @@map("lead_phones")
+}
+
+model LeadAssignmentLog {
+  id             String                   @id @default(uuid()) @db.Uuid
+  leadId         String                   @map("lead_id") @db.Uuid
+  kind           AssignmentKind           @default(ASSIGN)
+  fromCvtvId     String?                  @map("from_cvtv_id") @db.Uuid
+  toCvtvId       String                   @map("to_cvtv_id") @db.Uuid
+  reason         String?
+  mode           String?
+  approvalStatus AssignmentApprovalStatus @default(NONE) @map("approval_status")
+  approvedById   String?                  @map("approved_by") @db.Uuid
+  approvedAt     DateTime?                @map("approved_at")
+  createdById    String                   @map("created_by") @db.Uuid
+  createdAt      DateTime                 @default(now()) @map("created_at")
+
+  lead       Lead  @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  fromCvtv   User? @relation("AssignmentFromCvtv", fields: [fromCvtvId], references: [id])
+  toCvtv     User  @relation("AssignmentToCvtv", fields: [toCvtvId], references: [id])
+  createdBy  User  @relation("AssignmentCreatedBy", fields: [createdById], references: [id])
+  approvedBy User? @relation("AssignmentApprovedBy", fields: [approvedById], references: [id])
+
+  @@index([leadId])
+  @@index([approvalStatus, kind])
+  @@map("lead_assignment_logs")
+}
+
+model Interaction {
+  id            String   @id @default(uuid()) @db.Uuid
+  leadId        String   @map("lead_id") @db.Uuid
+  method        String   // Gọi điện thường, Nhắn tin, Offline, Gọi Omicall
+  contactUserId String   @map("contact_user_id") @db.Uuid
+  diseaseName   String?  @map("disease_name")
+  tagCode       String?  @map("tag_code")
+  tagName       String?  @map("tag_name")
+  note          String?
+  appointmentDate DateTime? @map("appointment_date")
+  appointmentTime String?   @map("appointment_time")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  lead        Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  contactUser User @relation("InteractionContact", fields: [contactUserId], references: [id])
+
+  @@index([leadId])
+  @@map("interactions")
+}

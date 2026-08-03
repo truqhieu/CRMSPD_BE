@@ -1,0 +1,25 @@
+# Dependencies & build
+node_modules/
+dist/
+build/
+
+# Env & secrets — KHÔNG commit (.env chứa mật khẩu DB, JWT secret)
+.env
+.env.*
+!.env.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Test coverage
+coverage/
+.nyc_output/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
